@@ -1,14 +1,15 @@
 # skills
 
-Skills for Claude Code. `plan-fable` and `fix-opus` split work between models so the expensive one does less: Fable decides what to do; Opus does the editing. `log-task` records a finished session as a task in AOps, and also works in Codex.
+Skills for Claude Code. `plan-fable` and `fix-opus` split work between models so the expensive one does less: Fable decides what to do; Opus does the editing. `log-task` records a finished session as a task in AOps, and also works in Codex. `trim-instructions` cuts a repository's agent instruction files down to what an agent cannot work out for itself.
 
 | Skill | Run it in | What it does |
 | --- | --- | --- |
 | [`plan-fable`](plan-fable/SKILL.md) | an Opus session | Borrows Fable to plan a task, then implements the plan in the main session. |
 | [`fix-opus`](fix-opus/SKILL.md) | a Fable session | Hands work the session already understands to Opus subagents, one batch at a time. |
 | [`log-task`](log-task/SKILL.md) | any session, at the end of a task | Records the session's work in AOps as a finished task, with who did it and how long it took. |
+| [`trim-instructions`](trim-instructions/SKILL.md) | any session, in the repository to trim | Shrinks `AGENTS.md`/`CLAUDE.md` and the docs they point to, moves history to an archive, and turns mechanical rules into checks. |
 
-`plan-fable` and `fix-opus` use medium effort for the subagent. All three run only when you type the command; Claude never starts them on its own.
+`plan-fable` and `fix-opus` use medium effort for the subagent. All four run only when you type the command; Claude never starts them on its own.
 
 ## plan-fable
 
@@ -52,6 +53,23 @@ Use it at the end of a task done in Claude Code or Codex, when the work should a
 5. Run it again later in the same session and it adds the new time to the same task instead of creating another.
 
 It needs Node.js and a connection to the AOps agent gateway: the `aops` MCP server, or `pnpm aops` in an AOps checkout. In Codex, ask for it by name ("use the log-task skill").
+
+## trim-instructions
+
+```
+/trim-instructions [what to focus on or leave alone]
+```
+
+Use it when a repository's agent instructions have grown by accretion and you suspect they hold capable agents back.
+
+1. `measure.mjs` reports which files load into every task and which are only opened on demand. Size matters in the first group only.
+2. Every line of the always-loaded file is tested: would a capable agent get this wrong after reading the code, and would the mistake pass the checks? Lines that fail are deleted, moved to the doc for their area, or replaced by a check.
+3. Rules of taste (styling, layout, how to work) and checks that enforce taste are put to you as one batch, with what each protects. Rules about security, money, deployment and data safety stay.
+4. `archive-docs.mjs` moves release notes and delivered plans out of the live docs with `git mv` and repairs the links.
+5. Area docs are fact-checked against the code on a cheaper model. Expect corrected facts more than smaller files.
+6. `instructions-audit.mjs` is copied into the repository's docs lint so the instruction file has a size cap and its links stay valid.
+
+Nothing is committed unless you ask. It needs Node.js and git.
 
 ## Install
 
