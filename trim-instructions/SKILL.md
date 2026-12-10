@@ -17,18 +17,30 @@ The goal is not a small file for its own sake. It is that every line an agent is
 
 ## Two tests
 
-Apply these to every line. They are the whole method; the steps below are just the order to apply them in.
+Apply these to every line. They decide what stays; the next section decides how a kept line reads. The steps after that are just the order to apply them in.
 
 **Test 1, is it needed?** Would a capable agent get this wrong after reading the code, and would the mistake pass the checks?
 
 - The code shows it (stack, folder layout, where the router lives): delete it.
 - A check already rejects the mistake: delete it; the check's message does the teaching.
 - A check could reject it: add the check, then delete it (step 5).
-- It matters only in one area: move it to that area's doc, wording unchanged.
+- It matters only in one area: move it to that area's doc, keeping its meaning.
 - It is default agent behaviour (do not commit secrets, do not revert unrelated changes): delete it.
+- It tells the agent how to think or how hard to try, not what is true: "double-check your work", "think step by step", "write out your reasoning first", "be extra careful", "always hand X to a subagent", "have a reviewer check every step". Current Claude models do these unprompted, so the line usually adds cost on every task and catches nothing. Delete it and list it in the report, unless it is really one of these, which stay: a named check on finished work ("`npm test` passes before you report done"), a point where the owner wants to approve something ("show the plan and wait"), or a note on when a subagent is worth using. If you cannot tell which it is, hold it for step 3.
+- It prescribes steps for ordinary work ("when adding a feature: 1… 2… 3…"): replace it with the goal and what done looks like. Keep the steps where order or completeness matters (deploys, migrations, releases, runbooks).
 - None of the above: it stays.
 
 **Test 2, is it a fact or a prescription?** A fact tells the agent what will happen and leaves the choice open: "the dark theme redefines the colour tokens, so raw colours break it". A prescription pushes all future work toward one shape: "style only with the shared components", "optimize the default view for 95% of usage". Facts stay. Prescriptions are the owner's call (step 3), because only they know whether uniformity or freedom matters more in this repository.
+
+## How a kept line should read
+
+This applies to every line that survives, including lines you move and lines in the group that always stays.
+
+- **Drop the emphasis.** IMPORTANT, MUST, CRITICAL, words in capitals and bold warnings were written for models that under-followed instructions. A current model reads them as a signal to try harder everywhere, not as a clearer rule. Write the rule plainly; if it seemed to need emphasis, it needs its reason instead.
+- **Say when it applies.** "Never", "only" and "always" get applied to cases the rule was not written for. Narrow the rule to the situation it is about: not "never edit generated files" but "files under `src/gen/` are overwritten by `npm run gen`; change the generator instead". Narrow only where the code or the line itself shows the scope; if it does not, leave the wording and ask in step 3. Never narrow a security, money, deployment or data rule without the owner's answer: give it its reason and leave its reach alone.
+- **Give the reason when you know it.** A rule with its reason lets the agent handle the case the rule did not foresee. If you cannot find the reason, do not invent one; the line goes to step 3.
+
+These three edits and plain words for jargon are the only rewording. Keep every fact, number, name and condition the line carried, and do not restyle sentences that need none of the three: a phrase may carry history, and a restyled diff is harder to review.
 
 ## What always stays
 
@@ -38,13 +50,14 @@ Do not propose removing these, however the tests come out:
 - Facts the code cannot tell an agent: a local sign-in shortcut, "the dev database is a copy of production", a credential that is committed on purpose, which command writes into shared data.
 - The owner's stated preferences about how work is done (how to merge, when to ask).
 
-A line in this group can still be reworded. Jargon is a cost too; say the same thing in plain words.
+A line in this group still gets the treatment above, and jargon is a cost too; say the same thing in plain words.
 
 ## Before starting
 
 1. Check the working tree and say what is already uncommitted, so your changes are not mixed with someone else's.
 2. Check whether other branches or worktrees have edited the instruction files (`git log --all --oneline -- AGENTS.md CLAUDE.md`). A branch that changed a line you are about to move will conflict later; note it now and carry its change to the line's new home when it merges.
-3. Tell the user the order of work below in two or three lines. Commit only when asked; never push.
+3. Tell the user the order of work below in two or three lines. Commit only when asked, and leave pushing to the user: the trim is theirs to review first.
+4. If the user runs Claude Code, say that `/doctor prompt-audit` (after `claude update`) audits CLAUDE.md and skills for patterns current models no longer need. It is theirs to run; if they do, treat its findings as candidates for the two tests, not as decisions.
 
 ## Step 1: Measure
 
@@ -58,6 +71,13 @@ It lists the files that load into every task (following `@imports`), every other
 
 Report the numbers before changing anything.
 
+Sizes show what the instructions cost, not whether agents still do the work well without the cut lines. Offer the user a small behaviour baseline, and say first that it costs two to four extra agent runs; skip it if they decline.
+
+1. Pick one or two ordinary commits from the recent log (a bug fix, a small change) whose result the repository's tests can judge.
+2. For each, create a throwaway worktree at the commit's parent (`git worktree add <dir> <sha>^`), then copy the current instruction files and docs from the working tree over it. Uncommitted edits do not reach a new worktree, and the "after" run in step 8 needs them.
+3. Run `claude -p "<the task, described without the fix>" --output-format json` there, with the same model and effort both times, and a permission setting the user has agreed to that lets it edit and run the tests (for example `--permission-mode acceptEdits --allowedTools "Bash(<test command>)"`).
+4. Record whether the tests pass, and the `total_cost_usd` and `num_turns` the run reports.
+
 ## Step 2: Cut the always-loaded file
 
 Work through the file with Test 1. In practice the content sorts into five piles:
@@ -66,11 +86,13 @@ Work through the file with Test 1. In practice the content sorts into five piles
 | --- | --- |
 | Restates the code or default behaviour | Delete |
 | Enforced by an existing check | Delete; if useful, keep one line saying the lint enforces the mechanical rules |
-| Area-specific rule | Move to that area's doc, same wording |
+| Area-specific rule | Move to that area's doc, same meaning |
 | Long doc table | Move the per-feature rows to an index file (`docs/README.md`); keep only the rows for cross-cutting docs |
 | Prescription, or a rule whose reason you cannot find | Hold for step 3 |
 
-Moving beats deleting whenever a rule might be there because something once went wrong. The rule keeps its wording and loads only when relevant. If there is no natural home, two convention docs (one for UI work, one for server work) with clear `Use this when ...` openers are enough.
+Whatever else goes, the always-loaded file keeps one line naming the commands that must pass before work is reported done. If it has none and the repository has a lint or test command, add that line.
+
+Moving beats deleting whenever a rule might be there because something once went wrong. The rule keeps its meaning and loads only when relevant. If there is no natural home, two convention docs (one for UI work, one for server work) with clear `Use this when ...` openers are enough.
 
 For the two or three rules that are both costly to miss and invisible to checks, keep a one-line version in the always-loaded file even after moving the detail.
 
@@ -80,10 +102,14 @@ Verify before deleting a line as "enforced": find the check and confirm it runs 
 
 Collect everything that is a matter of taste or has an unknown history, and put it to the user as one batch. For each item give the line, what it constrains, and your recommendation. Typical items:
 
-- Styling and layout rules, design philosophy lines, "always use component X".
-- Rules about how to work (how much to validate, when to open a browser) that are advice, not facts.
+- Styling and layout rules, design philosophy lines, "always use component X". Besides keep or delete, offer a third option: "match the surrounding code".
+- Rules about how to work that Test 1 could not classify (how much to validate, when to open a browser). Recommend removing them unless the owner can name the failure they prevent; a wish to approve something is a reason, and the line stays.
+- Subagent definitions (`.claude/agents/`) that mirror team roles, and lines that require using them. Recommend keeping only those that hold a boundary (a restricted toolset) or that the owner finds useful.
 - Rules that guard old data or a migration that may be long finished.
 - Checks that enforce taste. A lint limits an agent more than a written rule does, because it cannot be reasoned with. List these beside the written rules.
+- Whether to keep capitalised emphasis out of the instruction file with a check (step 7).
+
+For each rule the owner keeps, ask when it applies and why, and write the answer into the line.
 
 Removing a check is different from removing a rule. Before deleting any check, say what it protects against and what will silently pass afterwards. Some checks that look like taste guard a real failure (a class name with no styles renders an unstyled element). Let the user decide with that in front of them, and when they decide, do it fully: delete the script, its tests, its baseline, and every comment or doc line that says it exists.
 
@@ -124,6 +150,7 @@ When the batches report:
 
 - Spot-check a few of the claimed corrections against the code yourself.
 - Collect the "could not tell which side is right" items. Some are real bugs; pass them to the user as findings, do not fix them here.
+- Scope the "never", "always" and "only" rules the batches listed where the code makes the scope clear; ask the user about the rest in one batch, as in step 3.
 - Plan-shaped docs for built work shrink the most: the narrative goes, the resulting rules stay, and unbuilt parts are gathered under one "Not built" heading.
 
 ## Step 7: Stop it growing back
@@ -134,17 +161,18 @@ Wire the bundled audit into the repository's docs lint:
 node <skill-dir>/instructions-audit.mjs --instructions AGENTS.md --max-bytes 8000 --index docs/README.md
 ```
 
-Copy the script into the repository so the check does not depend on this skill being installed. It fails when the instruction file passes the size cap, when it names a doc that does not exist, when an index links to a missing file, or (with `--indexed-dir`) when a file in a folder has no row in that folder's index. Set the cap about a quarter above the final size: room for a few lines, not for a relapse.
+Copy the script into the repository so the check does not depend on this skill being installed. It fails when the instruction file passes the size cap, when it names a doc that does not exist, when an index links to a missing file, or (with `--indexed-dir`) when a file in a folder has no row in that folder's index. Set the cap about a quarter above the final size: room for a few lines, not for a relapse. Add `--no-emphasis` if the owner agreed in step 3 to keep capitalised emphasis out; it then also fails on IMPORTANT, MUST, NEVER and the like outside code and quotes, and a trailing `<!-- emphasis-ok -->` exempts a line where the capitals are literal.
 
-Replace any "keep this file lean" essay in the instruction file with two sentences that point at the check.
+Replace any "keep this file lean" essay in the instruction file with two sentences that point at the check and say how to handle a new mistake: try a check first, then higher effort, and add a rule only with when it applies and why.
 
 ## Step 8: Verify and report
 
 - Run the repository's docs lint and formatter, and the lint for any code you touched.
 - Confirm no relative link or anchor in the live docs is broken.
 - If you moved rules out of the always-loaded file, grep for one distinctive phrase from each to confirm it landed somewhere.
+- If you took a baseline, repeat it the same way with the trimmed files copied in. One run is noisy: rerun a task that now fails or costs much more before drawing a conclusion. If it repeats, read the transcript for the fact the agent lacked and restore that line, with its scope and reason. If the work was only shallower, tell the user to try higher effort before putting instructions back.
 
-Report with a before and after size table, then: what moved where, what was deleted outright, what you left in place and why, and anything the fact-check flagged as a possible bug. State plainly what is uncommitted.
+Report with a before and after size table (and the baseline results, if you took them), then: what moved where, what was deleted outright, what you left in place and why, and anything the fact-check flagged as a possible bug. State plainly what is uncommitted.
 
 ## Things that went wrong the first time
 

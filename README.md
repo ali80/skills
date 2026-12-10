@@ -63,11 +63,11 @@ It needs Node.js and a connection to the AOps agent gateway: the `aops` MCP serv
 Use it when a repository's agent instructions have grown by accretion and you suspect they hold capable agents back.
 
 1. `measure.mjs` reports which files load into every task and which are only opened on demand. Size matters in the first group only.
-2. Every line of the always-loaded file is tested: would a capable agent get this wrong after reading the code, and would the mistake pass the checks? Lines that fail are deleted, moved to the doc for their area, or replaced by a check.
+2. Every line of the always-loaded file is tested: would a capable agent get this wrong after reading the code, and would the mistake pass the checks? Lines that fail are deleted, moved to the doc for their area, or replaced by a check. Lines that tell the agent how to think or how hard to try ("double-check your work", "think step by step") go; kept lines lose their capitalised emphasis and, where the code or you can say, gain when they apply and why.
 3. Rules of taste (styling, layout, how to work) and checks that enforce taste are put to you as one batch, with what each protects. Rules about security, money, deployment and data safety stay.
 4. `archive-docs.mjs` moves release notes and delivered plans out of the live docs with `git mv` and repairs the links.
 5. Area docs are fact-checked against the code on a cheaper model. Expect corrected facts more than smaller files.
-6. `instructions-audit.mjs` is copied into the repository's docs lint so the instruction file has a size cap and its links stay valid.
+6. `instructions-audit.mjs` is copied into the repository's docs lint so the instruction file has a size cap and its links stay valid. With `--no-emphasis` (if you agree to it), capitalised emphasis cannot creep back either.
 
 Nothing is committed unless you ask. It needs Node.js and git.
 

@@ -3,11 +3,13 @@
 // lint, so the check does not depend on the skill being installed.
 //
 //   node instructions-audit.mjs [--root <dir>] --instructions <file> [--max-bytes <n>]
-//                               [--index <file>]... [--indexed-dir <dir>]...
+//                               [--index <file>]... [--indexed-dir <dir>]... [--no-emphasis]
 //
 // It fails when:
 //   - the instruction file is larger than --max-bytes (it loads into every task, so growth there
 //     costs every task);
+//   - with --no-emphasis, the instruction file uses capitalised emphasis (IMPORTANT, MUST,
+//     NEVER ...) outside code and quotes;
 //   - the instruction file names a markdown path in backticks that does not exist;
 //   - an --index file links to a markdown file that does not exist;
 //   - a markdown file in an --indexed-dir has no link in that folder's README.md.
@@ -38,20 +40,58 @@ export function relativeLinks(markdown) {
 	];
 }
 
+// Capitalised emphasis used as a booster ("IMPORTANT:", "you MUST", "do NOT"). Literal capitals are
+// skipped: fenced and indented code, inline backticks, double-quoted text, HTML comments, lines
+// that cite RFC 2119, words joined to = - or _ (LOG_LEVEL=CRITICAL, NEVER-CACHE), and any line
+// ending in <!-- emphasis-ok -->. Returns [{ line, word }].
+const EMPHASIS =
+	/(?<![\w=\-])(IMPORTANT|CRITICAL|MANDATORY|MUST(?: NOT)?|NEVER|ALWAYS|(?:DO|Do|do) NOT|DON'T)(?![\w=\-])/g;
+export function emphasisWords(markdown) {
+	const found = [];
+	let inFence = false;
+	markdown.split(/\r?\n/).forEach((text, index) => {
+		if (/^\s*(```|~~~)/.test(text)) {
+			inFence = !inFence;
+			return;
+		}
+		if (inFence || /^(\t| {4,})(?![-*+] |\d+\. )/.test(text)) return;
+		if (/<!--\s*emphasis-ok\s*-->\s*$/.test(text) || /RFC\s*2119/i.test(text)) return;
+		const prose = text
+			.replace(/<!--.*?-->/g, '')
+			.replace(/`[^`]*`/g, '')
+			.replace(/"[^"]*"|“[^”]*”/g, '');
+		for (const match of prose.matchAll(EMPHASIS)) found.push({ line: index + 1, word: match[1] });
+	});
+	return found;
+}
+
+export function emphasisIssue(file, hits) {
+	if (hits.length === 0) return null;
+	const numbers = [...new Set(hits.map((hit) => hit.line))];
+	const lines = `${numbers.length === 1 ? 'line' : 'lines'} ${numbers.join(', ')} ${numbers.length === 1 ? 'uses' : 'use'}`;
+	const words = [...new Set(hits.map((hit) => hit.word))].join(', ');
+	return `${file} ${lines} capitalised emphasis (${words}). Write the rule in plain case with when it applies and why; add <!-- emphasis-ok --> at the end of a line where the capitals are literal.`;
+}
+
 export function sizeIssue(file, bytes, limit) {
 	if (!limit || bytes <= limit) return null;
 	return `${file} is ${bytes} bytes; the limit is ${limit}. It loads into every task, so move a rule that matters in one area into that area's doc, or replace a rule a check can catch with the check.`;
 }
 
-export function audit({ root, instructions, maxBytes, indexes, indexedDirs }) {
+export function audit({ root, instructions, maxBytes, indexes, indexedDirs, noEmphasis = false }) {
 	const issues = [];
 	const at = (...parts) => path.join(root, ...parts);
 
 	const instructionBytes = readFileSync(at(instructions));
 	const size = sizeIssue(instructions, instructionBytes.byteLength, maxBytes);
 	if (size) issues.push(size);
+	const instructionText = instructionBytes.toString('utf8');
+	if (noEmphasis) {
+		const emphasis = emphasisIssue(instructions, emphasisWords(instructionText));
+		if (emphasis) issues.push(emphasis);
+	}
 	const instructionDir = path.dirname(instructions);
-	for (const docPath of backtickedDocPaths(instructionBytes.toString('utf8'))) {
+	for (const docPath of backtickedDocPaths(instructionText)) {
 		if (!existsSync(at(docPath)) && !existsSync(at(instructionDir, docPath))) {
 			issues.push(`${instructions} names ${docPath}, which does not exist; fix or delete the line.`);
 		}
@@ -87,7 +127,7 @@ export function audit({ root, instructions, maxBytes, indexes, indexedDirs }) {
 }
 
 function parseArgs(argv) {
-	const options = { root: '.', instructions: null, maxBytes: 0, indexes: [], indexedDirs: [] };
+	const options = { root: '.', instructions: null, maxBytes: 0, indexes: [], indexedDirs: [], noEmphasis: false };
 	for (let i = 0; i < argv.length; i++) {
 		const value = () => argv[++i];
 		if (argv[i] === '--root') options.root = value();
@@ -95,6 +135,7 @@ function parseArgs(argv) {
 		else if (argv[i] === '--max-bytes') options.maxBytes = Number(value());
 		else if (argv[i] === '--index') options.indexes.push(value());
 		else if (argv[i] === '--indexed-dir') options.indexedDirs.push(value());
+		else if (argv[i] === '--no-emphasis') options.noEmphasis = true;
 		else throw new Error(`Unknown option ${argv[i]}`);
 	}
 	if (!options.instructions) throw new Error('--instructions <file> is required');
